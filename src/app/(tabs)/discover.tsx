@@ -1,4 +1,9 @@
-import { useCatalogue } from "@/store/catalogue";
+import {
+  useCatalogue,
+  createExternalPagination,
+  type ExternalPagination,
+} from "@/store/catalogue";
+import { useRecommendations } from '@/hooks/useRecommendations';
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -8,6 +13,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { selectDiscoveryGenre } from '@/services/recommendations';
 
 import { SwipeDeck } from "@/components/swipe-deck";
 import {
@@ -23,7 +29,7 @@ import { type Book, type Genre, GENRES } from "@/data/books";
 import { useLibrary } from "@/store/library";
 
 const LOAD_THRESHOLD = 5;
-const MAX_AUTO_PAGES = 4;
+const MAX_AUTO_PAGES = 8;
 
 /**
  * Discover combines:
@@ -37,6 +43,8 @@ export default function DiscoverScreen() {
   const router = useRouter();
 
   const { books, searchExternalBooks } = useCatalogue();
+
+  const { preferences, recommendBooks, } = useRecommendations();
 
   const {
     error: syncError,
@@ -61,10 +69,21 @@ export default function DiscoverScreen() {
   const [pageCount, setPageCount] = useState(0);
 
   // Keep pagination independent of React render timing.
-  const nextIndexRef = useRef(0);
+  const genrePaginationRef = useRef<
+    Partial<Record<Genre, ExternalPagination>>
+  >({});
+  const exhaustedGenresRef = useRef(new Set<Genre>());
+  const batchNumberRef = useRef(0);
+
   const hasMoreRef = useRef(true);
   const requestInFlightRef = useRef(false);
   const generationRef = useRef(0);
+
+  const preferencesRef = useRef(preferences);
+
+  useEffect(() => {
+    preferencesRef.current = preferences;
+  }, [preferences]);
 
   /**
    * Fetch the next page of external books.
@@ -72,66 +91,132 @@ export default function DiscoverScreen() {
    * The catalogue provider handles the Google Books
    * to Open Library fallback automatically.
    */
-  const loadPage = useCallback(
-    async (selectedGenre: Genre | null, generation: number) => {
-      if (requestInFlightRef.current || !hasMoreRef.current) {
+
+const loadPage = useCallback(
+  async (
+    selectedGenre: Genre | null,
+    generation: number
+  ) => {
+    if (
+      requestInFlightRef.current ||
+      !hasMoreRef.current
+    ) {
+      return;
+    }
+
+    requestInFlightRef.current = true;
+    setLoadingExternal(true);
+    setExternalError('');
+
+    try {
+      // Select a genre using the latest preferences.
+      let fetchGenre = selectDiscoveryGenre(
+        preferencesRef.current,
+        batchNumberRef.current,
+        selectedGenre
+      );
+
+      // Avoid requesting genres with no remaining results.
+      if (exhaustedGenresRef.current.has(fetchGenre)) {
+        const alternative = GENRES.find(
+          (item) =>
+            (!selectedGenre || item === selectedGenre) &&
+            !exhaustedGenresRef.current.has(item)
+        );
+
+        if (!alternative) {
+          hasMoreRef.current = false;
+          setHasMore(false);
+          return;
+        }
+
+        fetchGenre = alternative;
+      }
+
+      // Each genre maintains its own pagination offset.
+      const pagination =
+        genrePaginationRef.current[fetchGenre] ??
+        createExternalPagination();
+
+
+      const result = await searchExternalBooks(
+        '',
+        pagination,
+        fetchGenre
+      );
+
+      // Ignore results from an outdated genre selection.
+      if (generation !== generationRef.current) {
         return;
       }
 
-      requestInFlightRef.current = true;
-      setLoadingExternal(true);
-      setExternalError("");
-
-      try {
-        const startIndex = nextIndexRef.current;
-
-        const result = await searchExternalBooks(
-          selectedGenre ? "" : "fiction",
-          startIndex,
-          selectedGenre,
+      // Append new books without duplicate IDs.
+      setExternalBooks((previous) => {
+        const existingIds = new Set(
+          previous.map((book) => book.id)
         );
 
-        // Ignore results from an old genre selection.
-        if (generation !== generationRef.current) {
-          return;
-        }
+        const newBooks = result.books.filter((book) => {
+          if (existingIds.has(book.id)) {
+            return false;
+          }
 
-        setExternalBooks((previous) => {
-          const existingIds = new Set(previous.map((book) => book.id));
-
-          const newBooks = result.books.filter(
-            (book) => !existingIds.has(book.id),
-          );
-
-          return [...previous, ...newBooks];
+          existingIds.add(book.id);
+          return true;
         });
 
-        nextIndexRef.current = result.nextIndex;
-        hasMoreRef.current = result.hasMore;
+        return [...previous, ...newBooks];
+      });
 
-        setHasMore(result.hasMore);
-        setPageCount((count) => count + 1);
-      } catch (error) {
-        if (generation !== generationRef.current) {
-          return;
-        }
+      // Update pagination for this particular genre.
+      genrePaginationRef.current[fetchGenre] =
+      result.nextPagination;
 
-        console.warn(
-          "[NextStory Discover] Unable to load external books:",
-          error instanceof Error ? error.message : "Unknown error",
-        );
-
-        setExternalError("Unable to load more books. Please try again.");
-      } finally {
-        if (generation === generationRef.current) {
-          requestInFlightRef.current = false;
-          setLoadingExternal(false);
-          setInitialized(true);
-        }
+      if (!result.hasMore) {
+        exhaustedGenresRef.current.add(fetchGenre);
       }
-    },
-    [searchExternalBooks],
-  );
+
+      // Check whether any relevant genres remain.
+      const moreAvailable = selectedGenre
+        ? !exhaustedGenresRef.current.has(selectedGenre)
+        : GENRES.some(
+            (item) =>
+              !exhaustedGenresRef.current.has(item)
+          );
+
+      hasMoreRef.current = moreAvailable;
+      setHasMore(moreAvailable);
+
+      batchNumberRef.current += 1;
+      setPageCount((count) => count + 1);
+
+    } catch (error) {
+      if (generation !== generationRef.current) {
+        return;
+      }
+
+      console.warn(
+        '[NextStory Discover] Unable to load external books:',
+        error instanceof Error
+          ? error.message
+          : 'Unknown error'
+      );
+
+      setExternalError(
+        'Unable to load more books. Please try again.'
+      );
+
+    } finally {
+      if (generation === generationRef.current) {
+        requestInFlightRef.current = false;
+        setLoadingExternal(false);
+        setInitialized(true);
+      }
+    }
+  },
+  [searchExternalBooks]
+);
+
 
   /**
    * Start a new external catalogue when the user
@@ -141,7 +226,10 @@ export default function DiscoverScreen() {
     generationRef.current += 1;
     const generation = generationRef.current;
 
-    nextIndexRef.current = 0;
+    genrePaginationRef.current = {};
+    exhaustedGenresRef.current.clear();
+    batchNumberRef.current = 0;
+
     hasMoreRef.current = true;
     requestInFlightRef.current = false;
 
@@ -172,12 +260,17 @@ export default function DiscoverScreen() {
     ),
   ];
 
-  // Never show books already liked or skipped.
   const seen = new Set([...liked, ...skipped]);
 
-  const deck = combinedBooks.filter(
-    (book) => !seen.has(book.id) && (!genre || book.genre === genre),
+// Remove previously swiped books and apply genre filters.
+  const availableBooks = combinedBooks.filter(
+    (book) =>
+      !seen.has(book.id) &&
+      (!genre || book.genre === genre)
   );
+
+  // Rank available books using personalized preferences.
+  const deck = recommendBooks(availableBooks);
 
   /**
    * Automatically request more books when the deck

@@ -69,7 +69,9 @@ export default function BookDetailsScreen() {
   const tabBar = (
     <AppTabBar
       active={activeTab}
-      onSelect={(tab) => router.navigate(`/${tab}`)}
+      onSelect={(tab) =>
+        router.navigate(`/${tab}` as Parameters<typeof router.navigate>[0])
+      }
     />
   );
 

@@ -1,4 +1,3 @@
-
 const GOOGLE_BOOKS_URL = 'https://www.googleapis.com/books/v1/volumes';
 
 export type GoogleBook = {
@@ -56,14 +55,12 @@ export async function searchGoogleBooks(
 
   const url = `${GOOGLE_BOOKS_URL}?${params.join('&')}`;
 
-//   console.log('[Google Books] Request:', url);
   const response = await fetch(url, { signal });
-  console.log('[Google Books] HTTP status:', response.status);
 
   if (!response.ok) {
   const errorBody = await response.text();
 
-  console.error('[Google Books] Request failed:', {
+  console.warn('[Google Books] Request failed:', {
     status: response.status,
     body: errorBody,
   });
@@ -74,13 +71,6 @@ export async function searchGoogleBooks(
 }
 
   const data: GoogleBooksResponse = await response.json();
-
-  console.log(
-  '[Google Books] Results:',
-  data.totalItems,
-  'Items returned:',
-  data.items?.length ?? 0
-);
 
   return {
     books: (data.items ?? []).filter(

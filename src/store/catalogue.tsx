@@ -10,6 +10,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -46,15 +47,35 @@ import {
 import { db, firestoreBooksEnabled } from '@/services/firebase';
 import { useAuth } from '@/store/auth';
 
+export type ExternalPagination = {
+  provider: 'google' | 'openlibrary';
+  googleIndex: number;
+  openLibraryIndex: number;
+};
+
+export type ExternalBooksPage = {
+  books: Book[];
+  hasMore: boolean;
+  nextPagination: ExternalPagination;
+};
+
+export function createExternalPagination(): ExternalPagination {
+  return {
+    provider: 'google',
+    googleIndex: 0,
+    openLibraryIndex: 0,
+  };
+}
+
 type CatalogueValue = {
   books: Book[];
   getBookById: (id: string) => Book | undefined;
   searchBooks: (text: string, genre?: Genre | null) => Book[];
   searchExternalBooks: (
     text: string,
-    startIndex?: number,
+    pagination?: ExternalPagination,
     genre?: Genre | null
-  ) => Promise<{ books: Book[]; hasMore: boolean; nextIndex: number }>;
+  ) => Promise<ExternalBooksPage>;
   loadExternalBook: (id: string) => Promise<Book | undefined>;
 };
 
@@ -74,6 +95,60 @@ function isBook(value: Record<string, unknown>): boolean {
         Number.isInteger(value.coverId)));
 }
 
+
+function mergeBookMetadata(
+  preferred: Book,
+  fallback: Book
+): Book {
+  const missingDescription =
+    'No description is available for this book.';
+
+  return {
+    ...fallback,
+    ...preferred,
+
+    title:
+      preferred.title !== 'Untitled'
+        ? preferred.title
+        : fallback.title,
+
+    author:
+      preferred.author !== 'Unknown author'
+        ? preferred.author
+        : fallback.author,
+
+    genre:
+      preferred.genre === 'Fiction' &&
+      fallback.genre !== 'Fiction'
+        ? fallback.genre
+        : preferred.genre,
+
+    description:
+      preferred.description &&
+      preferred.description !== missingDescription
+        ? preferred.description
+        : fallback.description,
+
+    hook:
+      preferred.description &&
+      preferred.description !== missingDescription
+        ? preferred.hook
+        : fallback.hook,
+
+    rating: preferred.rating || fallback.rating,
+
+    year: preferred.year || fallback.year,
+
+    coverId:
+      preferred.coverId ?? fallback.coverId,
+
+    coverImageUrl:
+      preferred.coverImageUrl ??
+      fallback.coverImageUrl,
+  };
+}
+
+
 export function CatalogueProvider({
   children,
 }: {
@@ -86,6 +161,13 @@ export function CatalogueProvider({
   const [externalBooks, setExternalBooks] = useState<
     Record<string, Book>
   >({});
+  const externalCacheRef = useRef<Record<string, Book>>({});
+
+  const detailedBookIdsRef = useRef(new Set<string>());
+
+  const pendingBookRequestsRef = useRef(
+    new Map<string, Promise<Book | undefined>>()
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -133,17 +215,52 @@ export function CatalogueProvider({
     ? books
     : getAllBooks();
 
-  const rememberBooks = useCallback((items: Book[]) => {
-    setExternalBooks((previous) => {
-      const next = { ...previous };
 
-      for (const book of items) {
-        next[book.id] = book;
+const rememberBooks = useCallback(
+  (items: Book[], detailed = false): Book[] => {
+    const next = { ...externalCacheRef.current };
+
+    let changed = false;
+
+    const resolved = items.map((book) => {
+      const existing = next[book.id];
+
+      const hasDetailedMetadata =
+        detailedBookIdsRef.current.has(book.id);
+
+      let merged = book;
+
+      if (existing) {
+        merged = detailed || !hasDetailedMetadata
+          ? mergeBookMetadata(book, existing)
+          : mergeBookMetadata(existing, book);
       }
 
-      return next;
+      if (detailed) {
+        detailedBookIdsRef.current.add(book.id);
+      }
+
+      if (
+        !existing ||
+        JSON.stringify(existing) !== JSON.stringify(merged)
+      ) {
+        next[book.id] = merged;
+        changed = true;
+      }
+
+      return next[book.id];
     });
-  }, []);
+
+    if (changed) {
+      externalCacheRef.current = next;
+      setExternalBooks(next);
+    }
+
+    return resolved;
+  },
+  []
+);
+
 
   const getBookById = useCallback(
     (id: string) =>
@@ -167,20 +284,21 @@ export function CatalogueProvider({
     [localBooks]
   );
 
-  
+
+
 const searchExternalBooks = useCallback(
   async (
     text: string,
-    startIndex = 0,
+    pagination: ExternalPagination = createExternalPagination(),
     genre?: Genre | null
-  ) => {
+  ): Promise<ExternalBooksPage> => {
     const term = text.trim();
 
     if (!term && !genre) {
       return {
         books: [],
         hasMore: false,
-        nextIndex: 0,
+        nextPagination: pagination,
       };
     }
 
@@ -193,79 +311,135 @@ const searchExternalBooks = useCallback(
 
     const pageSize = 20;
 
-    try {
-      // Primary provider: Google Books
-      const response = await searchGoogleBooks(
-        searchTerm,
-        startIndex,
-        pageSize
-      );
+    // Try Google Books while it is the active provider.
+    if (pagination.provider === 'google') {
+      try {
+        const startIndex = pagination.googleIndex;
 
-      const converted = response.books.map(googleBookToBook);
+        const response = await searchGoogleBooks(
+          searchTerm,
+          startIndex,
+          pageSize
+        );
 
-      rememberBooks(converted);
+        const converted = response.books.map(
+          googleBookToBook
+        );
 
-      return {
-        books: converted,
-        hasMore: startIndex + pageSize < response.totalItems,
-        nextIndex: startIndex + pageSize,
-      };
-    } catch (googleError) {
-      // Fallback provider: Open Library
-      console.warn(
-        '[NextStory] Google Books unavailable. Using Open Library.'
-      );
+        const resolved = rememberBooks(converted);
 
-      const response = await searchOpenLibrary(
-        searchTerm,
-        startIndex,
-        pageSize
-      );
+        return {
+          books: resolved,
 
-      const converted = response.books.map(
-        openLibrarySearchToBook
-      );
+          hasMore:
+            response.books.length > 0 &&
+            startIndex + pageSize < response.totalItems,
 
-      rememberBooks(converted);
-
-      return {
-        books: converted,
-        hasMore: startIndex + pageSize < response.totalItems,
-        nextIndex: startIndex + pageSize,
-      };
+          nextPagination: {
+            ...pagination,
+            provider: 'google',
+            googleIndex: startIndex + pageSize,
+          },
+        };
+      } catch {
+        console.warn(
+          '[NextStory] Google Books unavailable. Using Open Library.'
+        );
+      }
     }
+
+    // Open Library uses its own independent offset.
+    const startIndex = pagination.openLibraryIndex;
+
+    const response = await searchOpenLibrary(
+      searchTerm,
+      startIndex,
+      pageSize
+    );
+
+    const converted = response.books.map(
+      openLibrarySearchToBook
+    );
+
+    const resolved = rememberBooks(converted);
+
+    return {
+      books: resolved,
+
+      hasMore:
+        response.books.length > 0 &&
+        startIndex + pageSize < response.totalItems,
+
+      nextPagination: {
+        ...pagination,
+        provider: 'openlibrary',
+        openLibraryIndex: startIndex + pageSize,
+      },
+    };
   },
   [rememberBooks]
 );
 
 
-  
+
+
+
 const loadExternalBook = useCallback(
   async (id: string): Promise<Book | undefined> => {
-    if (id.startsWith('google:')) {
-      const volumeId = id.slice('google:'.length);
-      const result = await getGoogleBookById(volumeId);
-      const book = googleBookToBook(result);
+    const cached = externalCacheRef.current[id];
 
-      rememberBooks([book]);
-      return book;
+    // Avoid fetching detailed metadata again.
+    if (cached && detailedBookIdsRef.current.has(id)) {
+      return cached;
     }
 
-    if (id.startsWith('openlibrary:')) {
-      const workKey = id.slice('openlibrary:'.length);
-      const workId = workKey.replace(/^\/?works\//, '');
+    // Reuse an existing request for the same book.
+    const pending = pendingBookRequestsRef.current.get(id);
 
-      const result = await getOpenLibraryWork(workId);
-      const book = openLibraryWorkToBook(result);
-
-      rememberBooks([book]);
-      return book;
+    if (pending) {
+      return pending;
     }
 
-    return undefined;
+    const request = (async (): Promise<Book | undefined> => {
+      if (id.startsWith('google:')) {
+        const volumeId = id.slice('google:'.length);
+
+        const result = await getGoogleBookById(volumeId);
+
+        const book = googleBookToBook(result);
+
+        return rememberBooks([book], true)[0];
+      }
+
+      if (id.startsWith('openlibrary:')) {
+        const workKey = id.slice('openlibrary:'.length);
+
+        const workId = workKey.replace(/^\/?works\//, '');
+
+        const result = await getOpenLibraryWork(workId);
+
+        const book = openLibraryWorkToBook(
+          result,
+          externalCacheRef.current[id]
+        );
+
+        return rememberBooks([book], true)[0];
+      }
+
+      return undefined;
+    })();
+
+    pendingBookRequestsRef.current.set(id, request);
+
+    try {
+      return await request;
+    } finally {
+      pendingBookRequestsRef.current.delete(id);
+    }
   },
   [rememberBooks]
 );
+
 
 
   const value = useMemo<CatalogueValue>(

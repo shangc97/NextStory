@@ -1,35 +1,7 @@
 
-import { Book, Genre } from '@/data/books';
-import { GoogleBook } from '@/services/googleBooks';
-
-const GENRE_MAPPING: Record<string, Genre> = {
-  fiction: 'Fiction',
-  fantasy: 'Fantasy',
-  'science fiction': 'Sci-fi',
-  'sci-fi': 'Sci-fi',
-  mystery: 'Mystery',
-  thriller: 'Mystery',
-  romance: 'Romance',
-  biography: 'Biography',
-  biographies: 'Biography',
-  history: 'History',
-  'self-help': 'Self-help',
-  'self help': 'Self-help',
-};
-
-function getGenre(categories: string[] = []): Genre {
-  const values = categories.map((category) =>
-    category.toLowerCase()
-  );
-
-  for (const [keyword, genre] of Object.entries(GENRE_MAPPING)) {
-    if (values.some((category) => category.includes(keyword))) {
-      return genre;
-    }
-  }
-
-  return 'Fiction';
-}
+import { type Book } from '@/data/books';
+import { type GoogleBook } from '@/services/googleBooks';
+import { classifyGenre } from '@/services/genreClassifier';
 
 function cleanDescription(description?: string): string {
   if (!description) {
@@ -65,7 +37,9 @@ export function googleBookToBook(item: GoogleBook): Book {
     id: `google:${item.id}`,
     title: info.title?.trim() || 'Untitled',
     author: info.authors?.join(', ') || 'Unknown author',
-    genre: getGenre(info.categories),
+
+    genre: classifyGenre(info.categories),
+
     rating:
       typeof rating === 'number' &&
       Number.isFinite(rating) &&
@@ -73,10 +47,14 @@ export function googleBookToBook(item: GoogleBook): Book {
       rating <= 5
         ? rating
         : 0,
+
     year: Number.isFinite(year) ? year : 0,
     hook: description.slice(0, 150),
     description,
-    coverImageUrl: coverImageUrl?.replace(/^http:/, 'https:'),
+    coverImageUrl: coverImageUrl?.replace(
+      /^http:/,
+      'https:'
+    ),
     source: 'google',
   };
 }
