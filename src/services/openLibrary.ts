@@ -19,6 +19,14 @@ export type OpenLibraryWork = {
   first_publish_date?: string;
   covers?: number[];
   subjects?: string[];
+
+  authors?: {
+    author?: {
+      key?: string;
+    };
+  }[];
+
+  authorNames?: string[];
 };
 
 type SearchResponse = {
@@ -75,6 +83,7 @@ export async function searchOpenLibrary(
   };
 }
 
+
 export async function getOpenLibraryWork(
   workId: string,
   signal?: AbortSignal
@@ -94,5 +103,49 @@ export async function getOpenLibraryWork(
     );
   }
 
-  return (await response.json()) as OpenLibraryWork;
+  const work = (await response.json()) as OpenLibraryWork;
+
+  const authorKeys = [
+    ...new Set(
+      (work.authors ?? [])
+        .map((item) => item.author?.key)
+        .filter(
+          (key): key is string =>
+            typeof key === 'string' &&
+            /^\/authors\/OL\d+A$/.test(key)
+        )
+    ),
+  ];
+
+  const authorResults = await Promise.allSettled(
+    authorKeys.map(async (key) => {
+      const authorResponse = await fetch(
+        `${OPEN_LIBRARY_URL}${key}.json`,
+        { signal }
+      );
+
+      if (!authorResponse.ok) {
+        throw new Error('Unable to load author');
+      }
+
+      const author = (await authorResponse.json()) as {
+        name?: string;
+      };
+
+      return author.name?.trim() || '';
+    })
+  );
+
+  const authorNames = authorResults
+    .map((result) =>
+      result.status === 'fulfilled'
+        ? result.value
+        : ''
+    )
+    .filter(Boolean);
+
+  return {
+    ...work,
+    authorNames,
+  };
 }

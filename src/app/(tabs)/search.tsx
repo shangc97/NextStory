@@ -1,7 +1,13 @@
 
-import { useCatalogue } from '@/store/catalogue';
+import {
+  useCatalogue,
+  createExternalPagination,
+  type ExternalPagination,
+} from '@/store/catalogue';
+
 import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
+
 import {
   ActivityIndicator,
   StyleSheet,
@@ -10,6 +16,7 @@ import {
 } from 'react-native';
 
 import { BookRow } from '@/components/book-row';
+
 import {
   EmptyState,
   OptionBar,
@@ -19,7 +26,9 @@ import {
   SectionHeading,
   TextField,
 } from '@/components/ui';
+
 import { Colors, Spacing } from '@/constants/theme';
+
 import {
   type Book,
   formatRating,
@@ -29,17 +38,28 @@ import {
 
 export default function SearchScreen() {
   const router = useRouter();
-  const { searchBooks, searchExternalBooks } = useCatalogue();
+
+  const {
+    searchBooks,
+    searchExternalBooks,
+  } = useCatalogue();
 
   const [query, setQuery] = useState('');
   const [genre, setGenre] = useState<Genre | null>(null);
+
   const [external, setExternal] = useState<Book[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
   const [hasMore, setHasMore] = useState(false);
-  const [nextIndex, setNextIndex] = useState(0);
+
+  const [pagination, setPagination] =
+    useState<ExternalPagination>(
+      createExternalPagination
+    );
+
   const requestId = useRef(0);
+  const loadingMoreRef = useRef(false);
 
   const localResults = searchBooks(query, genre);
 
@@ -48,8 +68,10 @@ export default function SearchScreen() {
 
     setExternal([]);
     setHasMore(false);
-    setNextIndex(0);
+    setPagination(createExternalPagination());
     setError('');
+
+    loadingMoreRef.current = false;
 
     if (!query.trim() && !genre) {
       setLoading(false);
@@ -64,20 +86,24 @@ export default function SearchScreen() {
       try {
         const result = await searchExternalBooks(
           query,
-          0,
+          createExternalPagination(),
           genre
         );
 
-        if (requestId.current !== currentRequest) return;
+        if (requestId.current !== currentRequest) {
+          return;
+        }
 
         setExternal(result.books);
         setHasMore(result.hasMore);
-        setNextIndex(result.nextIndex);
+        setPagination(result.nextPagination);
       } catch {
-        if (requestId.current !== currentRequest) return;
+        if (requestId.current !== currentRequest) {
+          return;
+        }
 
         setError(
-          'Unable to search Google Books. Check your connection.'
+          'Unable to search books. Check your connection.'
         );
       } finally {
         if (requestId.current === currentRequest) {
@@ -93,42 +119,59 @@ export default function SearchScreen() {
   }, [query, genre, searchExternalBooks]);
 
   const loadMore = async () => {
-    if (!hasMore || loading || loadingMore) return;
+    if (
+      !hasMore ||
+      loading ||
+      loadingMore ||
+      loadingMoreRef.current
+    ) {
+      return;
+    }
 
     const currentRequest = requestId.current;
+
+    loadingMoreRef.current = true;
+
     setLoadingMore(true);
     setError('');
 
     try {
       const result = await searchExternalBooks(
         query,
-        nextIndex,
+        pagination,
         genre
       );
 
-      if (requestId.current !== currentRequest) return;
+      if (requestId.current !== currentRequest) {
+        return;
+      }
 
       setExternal((previous) => {
         const existingIds = new Set(
           previous.map((book) => book.id)
         );
 
-        return [
-          ...previous,
-          ...result.books.filter(
-            (book) => !existingIds.has(book.id)
-          ),
-        ];
+        const newBooks = result.books.filter((book) => {
+          if (existingIds.has(book.id)) {
+            return false;
+          }
+
+          existingIds.add(book.id);
+          return true;
+        });
+
+        return [...previous, ...newBooks];
       });
 
       setHasMore(result.hasMore);
-      setNextIndex(result.nextIndex);
+      setPagination(result.nextPagination);
     } catch {
       if (requestId.current === currentRequest) {
         setError('Unable to load more books. Try again.');
       }
     } finally {
       if (requestId.current === currentRequest) {
+        loadingMoreRef.current = false;
         setLoadingMore(false);
       }
     }
@@ -160,7 +203,10 @@ export default function SearchScreen() {
       />
 
       <View style={styles.section}>
-        <SectionHeading>Popular genres</SectionHeading>
+        <SectionHeading>
+          Popular genres
+        </SectionHeading>
+
         <OptionBar
           options={GENRES}
           selected={genre}
@@ -186,7 +232,10 @@ export default function SearchScreen() {
           onPress={() =>
             router.push({
               pathname: '/book/[id]',
-              params: { id: book.id, from: 'search' },
+              params: {
+                id: book.id,
+                from: 'search',
+              },
             })
           }
         />
@@ -197,7 +246,10 @@ export default function SearchScreen() {
       ) : null}
 
       {error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
+        <Text
+          accessibilityRole="alert"
+          style={styles.error}
+        >
           {error}
         </Text>
       ) : null}
@@ -211,7 +263,11 @@ export default function SearchScreen() {
 
       {hasMore && !loading ? (
         <OutlineButton
-          label={loadingMore ? 'Loading...' : 'Load more books'}
+          label={
+            loadingMore
+              ? 'Loading...'
+              : 'Load more books'
+          }
           disabled={loadingMore}
           onPress={loadMore}
           style={styles.loadMore}
