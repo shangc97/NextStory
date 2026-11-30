@@ -1,3 +1,4 @@
+import { Collapsible, Host, RNHostView } from '@expo/ui';
 import * as Location from 'expo-location';
 import { Link } from 'expo-router';
 import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -18,12 +19,16 @@ export default function MapsScreen() {
   const inFlight = useRef(false);
   const { branches, loading: branchesLoading, error: branchesError, refresh } = useLibraryBranches();
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [infoOpen, setInfoOpen] = useState(false);
+  const [hoursOpen, setHoursOpen] = useState(false);
   const controls = useRef<ComponentRef<typeof ScrollView>>(null);
   const coordinate = location?.coords ?? null;
   const libraries = useMemo(() => getMapLibraries(branches ?? [], coordinate), [branches, coordinate]);
   const selectedLibrary = libraries.find((library) => library.id === selectedId);
   const selectLibrary = useCallback((id: string) => {
     setSelectedId(id);
+    setHoursOpen(false);
+    setInfoOpen(false);
     controls.current?.scrollTo({ y: 0, animated: true });
   }, []);
 
@@ -95,30 +100,41 @@ export default function MapsScreen() {
           <View style={styles.details}>
             <Text selectable style={styles.legend}>{selectedLibrary.name}</Text>
             <Text selectable style={styles.detailText}>{selectedLibrary.address}</Text>
-            <Text style={styles.legend}>Opening hours</Text>
-            <Text selectable style={styles.detailText}>{selectedLibrary.hours.split(/;\s*/).join('\n')}</Text>
+            <Host colorScheme="light" seedColor={Colors.primary} matchContents={{ vertical: true }} style={styles.disclosure}>
+              <Collapsible label="Opening hours" labelStyle={styles.disclosureLabel} isOpen={hoursOpen} onOpenChange={setHoursOpen}>
+                <RNHostView matchContents={{ vertical: true }}>
+                  <View style={styles.infoContent}>
+                    <Text selectable style={styles.detailText}>{selectedLibrary.hours.split(/;\s*/).join('\n')}</Text>
+                    <Text style={styles.source}>Standard hours may change for holidays or closures.</Text>
+                  </View>
+                </RNHostView>
+              </Collapsible>
+            </Host>
             {selectedLibrary.distanceKm != null ? <Text style={styles.body}>{selectedLibrary.distanceKm.toFixed(1)} km away (straight-line)</Text> : null}
             <OutlineButton label="Close details" onPress={() => setSelectedId(null)} />
           </View>
         ) : null}
-        <Text style={styles.legend} accessibilityLiveRegion="polite">
-          {branches === null
-            ? branchesLoading ? 'Loading library locations…' : 'Library locations unavailable'
-            : branches.length === 0 ? 'No branch locations available'
-            : coordinate
-            ? libraries.length > 0
-              ? `${libraries.length} libraries within ${NEARBY_RADIUS_KM} km`
-              : `No TPL branches within ${NEARBY_RADIUS_KM} km. Branches are in Toronto.`
-            : `${libraries.length} Toronto Public Library branches`}
-        </Text>
-        <Text style={styles.body}>Green: libraries · Blue: your location. Tap a pin for address and hours.</Text>
-        {branchesError ? <Text selectable accessibilityRole="alert" style={styles.body}>{branchesError}{branches !== null ? ' Showing previously loaded locations.' : ''}</Text> : null}
-        <OutlineButton label={branchesLoading ? 'Loading libraries…' : branchesError ? 'Retry loading libraries' : 'Refresh libraries'} disabled={branchesLoading} onPress={refresh} />
-        <Text style={styles.body} accessibilityLiveRegion="polite">
-          {location
-            ? `Location updated at ${new Date(location.timestamp).toLocaleTimeString()}.`
-            : 'Explore the map, or use My location to find yourself. Starting view: Toronto.'}
-        </Text>
+        {!selectedLibrary ? (
+          <>
+            <Text style={styles.legend} accessibilityLiveRegion="polite">
+              {branches === null
+                ? branchesLoading ? 'Loading library locations…' : 'Library locations unavailable'
+                : branches.length === 0 ? 'No branch locations available'
+                : coordinate
+                ? libraries.length > 0
+                  ? `${libraries.length} libraries within ${NEARBY_RADIUS_KM} km`
+                  : `No TPL branches within ${NEARBY_RADIUS_KM} km. Branches are in Toronto.`
+                : `${libraries.length} Toronto Public Library branches`}
+            </Text>
+            <Text style={styles.body}>Tap a pin for branch details, or find libraries near you.</Text>
+          </>
+        ) : null}
+        {branchesError ? (
+          <View style={styles.infoContent}>
+            <Text selectable accessibilityRole="alert" style={styles.body}>{branchesError}{branches !== null ? ' Showing previously loaded locations.' : ''}</Text>
+            <OutlineButton label={branchesLoading ? 'Loading libraries…' : 'Retry loading libraries'} disabled={branchesLoading} onPress={refresh} />
+          </View>
+        ) : null}
         {busy ? (
           <View style={styles.loading} accessibilityLiveRegion="polite">
             <ActivityIndicator color={Colors.ink} />
@@ -134,9 +150,20 @@ export default function MapsScreen() {
         {needsSettings && Platform.OS !== 'web' ? (
           <OutlineButton label="Open settings" onPress={openSettings} />
         ) : null}
-        <Text style={styles.body}>Standard hours may change for holidays or closures.</Text>
-        <Text style={styles.source}>Source: <Link href={LIBRARY_DATASET_URL} style={styles.link}>Toronto Public Library / Toronto Open Data</Link>.</Text>
-        <Text style={styles.source}>Contains information licensed under the <Link href={LIBRARY_LICENCE_URL} style={styles.link}>Open Government Licence – Toronto</Link>.</Text>
+        <Host colorScheme="light" seedColor={Colors.primary} matchContents={{ vertical: true }} style={styles.disclosure}>
+          <Collapsible label="Map information & refresh" labelStyle={styles.disclosureLabel} isOpen={infoOpen} onOpenChange={setInfoOpen}>
+            <RNHostView matchContents={{ vertical: true }}>
+              <View style={styles.infoContent}>
+                <Text style={styles.body}>Green: libraries · Blue: your location. Starting view: Toronto.</Text>
+                {location ? <Text style={styles.source}>Location updated at {new Date(location.timestamp).toLocaleTimeString()}.</Text> : null}
+                {!branchesError ? <OutlineButton label={branchesLoading ? 'Loading libraries…' : 'Refresh libraries'} disabled={branchesLoading} onPress={refresh} /> : null}
+                <Text style={styles.source}>Standard hours may change for holidays or closures.</Text>
+                <Text style={styles.source}>Source: <Link href={LIBRARY_DATASET_URL} style={styles.link}>Toronto Public Library / Toronto Open Data</Link>.</Text>
+                <Text style={styles.source}>Contains information licensed under the <Link href={LIBRARY_LICENCE_URL} style={styles.link}>Open Government Licence – Toronto</Link>.</Text>
+              </View>
+            </RNHostView>
+          </Collapsible>
+        </Host>
       </ScrollView>
     </Screen>
   );
@@ -146,13 +173,16 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: 0, paddingTop: 0 },
   heading: { paddingHorizontal: ScreenPadding, paddingTop: Spacing.lg },
   map: { flex: 1, minHeight: 160, backgroundColor: Colors.fill },
-  controlsScroll: { maxHeight: '50%', flexGrow: 0, backgroundColor: Colors.surface },
+  controlsScroll: { maxHeight: '50%', flexGrow: 0, backgroundColor: Colors.surface, borderTopWidth: 1, borderTopColor: Colors.border },
   controls: {
     paddingHorizontal: Spacing.lg,
     paddingVertical: Spacing.md,
     gap: Spacing.sm,
     backgroundColor: Colors.surface,
   },
+  disclosure: { width: '100%' },
+  disclosureLabel: { color: Colors.primary, fontSize: 14, fontWeight: '600' },
+  infoContent: { gap: Spacing.sm, paddingVertical: Spacing.sm },
   body: { fontSize: 14, lineHeight: 22, color: Colors.muted },
   detailText: { fontSize: 14, lineHeight: 22, color: Colors.ink },
   details: { gap: Spacing.sm, paddingBottom: Spacing.md, borderBottomWidth: 1, borderBottomColor: Colors.border },
