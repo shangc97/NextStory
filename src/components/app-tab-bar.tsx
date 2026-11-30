@@ -22,7 +22,7 @@ type Props = {
   onSelect: (tab: TabName) => void;
 };
 
-/** Text-only tab bar from the wireframes: the active tab gets a grey pill. */
+/** Text-only tab bar from the wireframes: the active tab gets a pale pine pill. */
 export function AppTabBar({ active, onSelect }: Props) {
   const insets = useSafeAreaInsets();
 
@@ -63,7 +63,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   tabActive: {
-    backgroundColor: Colors.fill,
+    backgroundColor: Colors.primarySoft,
   },
   label: {
     fontSize: 13,
@@ -71,6 +71,6 @@ const styles = StyleSheet.create({
   },
   labelActive: {
     fontWeight: '700',
-    color: Colors.ink,
+    color: Colors.primary,
   },
 });

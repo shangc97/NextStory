@@ -231,8 +231,8 @@ const styles = StyleSheet.create({
   },
 
   ratingChipSelected: {
-    backgroundColor: Colors.ink,
-    borderColor: Colors.ink,
+    backgroundColor: Colors.primary,
+    borderColor: Colors.primary,
   },
 
   ratingLabel: {
@@ -242,7 +242,7 @@ const styles = StyleSheet.create({
   },
 
   ratingLabelSelected: {
-    color: Colors.onInk,
+    color: Colors.onPrimary,
   },
 
   reviewInput: {

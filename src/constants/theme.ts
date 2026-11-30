@@ -1,27 +1,22 @@
-/**
- * Design tokens taken from the NextStory low-fidelity wireframes (Figma).
- * The wireframes are black-and-white on purpose; when the high-fidelity
- * design is ready, change the values here and every screen follows.
- */
-
+/** Paper & Pine palette, shared across the existing NextStory screens. */
 export const Colors = {
-  /** Screen background */
-  background: '#FAFAFA',
-  /** Cards, inputs, tab bar */
-  surface: '#FFFFFF',
-  /** Primary text and filled buttons */
-  ink: '#1E1E1E',
-  /** Secondary text, labels, placeholders */
-  muted: '#757575',
-  /** Hairlines around inputs and list cards */
-  border: '#D4D4D4',
-  /** Stronger outline used on the swipe card and outlined buttons */
-  borderStrong: '#4A4A4A',
-  /** Grey blocks: info box, active tab pill, chips */
-  fill: '#EEEEEE',
-  /** Cover placeholder */
-  placeholder: '#E6E6E6',
-  onInk: '#FFFFFF',
+  /** Warm paper backgrounds and lighter cards / inputs. */
+  background: '#F7F4EB',
+  surface: '#FFFCF5',
+  /** Reading text stays dark; pine is reserved for actions and selection. */
+  ink: '#292D25',
+  muted: '#6F7568',
+  border: '#DDDCCF',
+  borderStrong: '#A4AD9D',
+  fill: '#E5EBDF',
+  placeholder: '#E6DECA',
+  onInk: '#FFFCF5',
+  primary: '#315747',
+  onPrimary: '#FFFCF5',
+  primarySoft: '#E0EADF',
+  rose: '#874959',
+  roseSoft: '#F2E4DF',
+  rating: '#806133',
 } as const;
 
 export const Spacing = {

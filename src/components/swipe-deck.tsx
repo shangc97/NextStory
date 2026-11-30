@@ -258,8 +258,8 @@ function ActionButton({ label, icon, onPress }: ActionButtonProps) {
       accessibilityRole="button"
       accessibilityLabel={label}
       style={({ pressed }) => [styles.action, pressed && styles.pressed]}>
-      <View style={styles.actionCircle}>
-        <Ionicons name={icon} size={28} color={Colors.ink} />
+      <View style={[styles.actionCircle, icon === 'heart' ? styles.likeAction : icon === 'close' ? styles.skipAction : styles.saveAction]}>
+        <Ionicons name={icon} size={28} color={icon === 'heart' ? Colors.onPrimary : icon === 'close' ? Colors.rose : Colors.primary} />
       </View>
       <Text style={styles.actionLabel}>{label.toUpperCase()}</Text>
     </Pressable>
@@ -316,7 +316,7 @@ const styles = StyleSheet.create({
     marginTop: Spacing.sm,
     fontSize: 15,
     fontWeight: '700',
-    color: Colors.ink,
+    color: Colors.rating,
   },
   hook: {
     marginTop: Spacing.sm,
@@ -360,7 +360,7 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: '#E2E2E2',
+    backgroundColor: Colors.fill,
   },
   actions: {
     flexDirection: 'row',
@@ -381,6 +381,18 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  likeAction: {
+    backgroundColor: Colors.rose,
+    borderColor: Colors.rose,
+  },
+  skipAction: {
+    backgroundColor: Colors.roseSoft,
+    borderColor: Colors.rose,
+  },
+  saveAction: {
+    backgroundColor: Colors.primarySoft,
+    borderColor: Colors.primary,
   },
   actionLabel: {
     fontSize: 11,

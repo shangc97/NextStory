@@ -251,7 +251,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   primaryButton: {
-    backgroundColor: Colors.ink,
+    backgroundColor: Colors.primary,
   },
   outlineButton: {
     backgroundColor: Colors.surface,
@@ -267,7 +267,7 @@ const styles = StyleSheet.create({
     color: Colors.ink,
   },
   primaryLabel: {
-    color: Colors.onInk,
+    color: Colors.onPrimary,
   },
   mutedLabel: {
     color: Colors.muted,
@@ -314,13 +314,14 @@ const styles = StyleSheet.create({
     borderRadius: Radius.sm,
   },
   optionActive: {
-    backgroundColor: Colors.surface,
+    backgroundColor: Colors.primarySoft,
   },
   optionLabel: {
     fontSize: 15,
     color: Colors.ink,
   },
   optionLabelActive: {
+    color: Colors.primary,
     fontWeight: '700',
   },
   empty: {
